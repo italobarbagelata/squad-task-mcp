@@ -32,6 +32,7 @@ export function registerProjectTools(server: McpServer, client: ApiClient) {
       key: z.string().describe('Clave corta del proyecto (ej: "TT", "MOBILE")'),
       description: z.string().optional().describe('Descripción del proyecto'),
       projectType: z.enum(['scrum', 'kanban']).describe('Tipo de proyecto'),
+      leadId: z.string().optional().describe('ID del usuario líder (por defecto, el usuario autenticado)'),
     },
     async ({ ...body }) => {
       const project = await client.api('/api/projects', {
