@@ -28,6 +28,7 @@ import { registerWatcherTools } from './tools/watchers.js';
 import { registerWorkLogTools } from './tools/work-logs.js';
 import { registerBulkTools } from './tools/bulk.js';
 import { registerProjectRepoTools } from './tools/project-repos.js';
+import { registerRetroTools } from './tools/retros.js';
 
 function createSquadServer(client: ApiClient): McpServer {
   const server = new McpServer({
@@ -44,6 +45,7 @@ function createSquadServer(client: ApiClient): McpServer {
 
   // Repos
   registerProjectRepoTools(server, client);
+  registerRetroTools(server, client);
 
   // Collaboration
   registerTeamTools(server, client);

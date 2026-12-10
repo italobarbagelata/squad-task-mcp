@@ -99,7 +99,8 @@ export class ApiClient {
     return this.authInFlight;
   }
 
-  async api<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
+  /** Authenticated request (refreshes the session once on 401); throws on errors. */
+  private async request(path: string, options: RequestInit = {}): Promise<Response> {
     if (!this.accessToken) {
       await this.singleFlight(() => this.login());
     }
@@ -128,16 +129,25 @@ export class ApiClient {
       res = await doRequest(this.accessToken);
     }
 
-    if (res.status === 204) {
-      return undefined as T;
-    }
-
     if (!res.ok) {
       const body = await res.text();
       throw new Error(`API error ${res.status}: ${body}`);
     }
+    return res;
+  }
 
+  async api<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
+    const res = await this.request(path, options);
+    if (res.status === 204) {
+      return undefined as T;
+    }
     return res.json() as Promise<T>;
+  }
+
+  /** Same as `api` for endpoints that answer plain text (exports). */
+  async apiText(path: string, options: RequestInit = {}): Promise<string> {
+    const res = await this.request(path, options);
+    return res.text();
   }
 
   async ensureAuth(): Promise<void> {
