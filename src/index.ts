@@ -19,6 +19,7 @@ import { registerIssueLinkTools } from './tools/issue-links.js';
 import { registerActivityTools } from './tools/activities.js';
 import { registerSearchTools } from './tools/search.js';
 import { registerLabelTools } from './tools/labels.js';
+import { registerComponentTools } from './tools/components.js';
 import { registerReportTools } from './tools/reports.js';
 import { registerInvitationTools } from './tools/invitations.js';
 import { registerBillingTools } from './tools/billing.js';
@@ -55,6 +56,7 @@ function createSquadServer(client: ApiClient): McpServer {
   // Utilities
   registerSearchTools(server, client);
   registerLabelTools(server, client);
+  registerComponentTools(server, client);
   registerReportTools(server, client);
   registerBillingTools(server, client);
 

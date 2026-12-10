@@ -64,16 +64,32 @@ export function registerSprintTools(server: McpServer, client: ApiClient) {
 
   server.tool(
     'complete_sprint',
-    'Completa un sprint activo. Los issues no terminados permanecen en el backlog.',
+    'Completa un sprint activo. Los issues no terminados (con sus subtareas) van al backlog, a un sprint planificado o a un sprint nuevo.',
     {
       projectId: z.string().describe('ID del proyecto'),
       sprintId: z.string().describe('ID del sprint a completar'),
+      moveOpenTo: z.string().optional().describe('"backlog" (default), ID de un sprint planificado, o "new" para crear el siguiente'),
+      newSprintName: z.string().optional().describe('Nombre del sprint nuevo cuando moveOpenTo = "new"'),
     },
-    async ({ projectId, sprintId }) => {
+    async ({ projectId, sprintId, moveOpenTo, newSprintName }) => {
       const sprint = await client.api(`/api/projects/${seg(projectId)}/sprints/${seg(sprintId)}/complete`, {
         method: 'POST',
+        body: JSON.stringify({ moveOpenTo, newSprintName }),
       });
       return { content: [{ type: 'text', text: JSON.stringify(sprint, null, 2) }] };
+    },
+  );
+
+  server.tool(
+    'get_sprint_report',
+    'Informe de sprint (como Jira): issues completados, no completados, agregados después de iniciar y quitados, con puntos.',
+    {
+      projectId: z.string().describe('ID del proyecto'),
+      sprintId: z.string().describe('ID del sprint'),
+    },
+    async ({ projectId, sprintId }) => {
+      const report = await client.api(`/api/projects/${seg(projectId)}/sprints/${seg(sprintId)}/report`);
+      return { content: [{ type: 'text', text: JSON.stringify(report, null, 2) }] };
     },
   );
 }

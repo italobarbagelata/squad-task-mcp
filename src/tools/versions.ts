@@ -69,13 +69,31 @@ export function registerVersionTools(server: McpServer, client: ApiClient) {
 
   server.tool(
     'release_version',
-    'Marca una versión como released. Establece la fecha de release si no tiene una.',
+    'Marca una versión como released. Opcionalmente mueve los issues sin terminar a otra versión sin lanzar o los quita.',
+    {
+      projectId: z.string().describe('ID del proyecto'),
+      versionId: z.string().describe('ID de la versión'),
+      moveOpenTo: z.string().optional().describe('ID de otra versión sin lanzar, o "none" para quitarlos. Omitido = se quedan'),
+      releaseDate: z.string().optional().describe('Fecha de release ISO (default: la de la versión o hoy)'),
+    },
+    async ({ projectId, versionId, moveOpenTo, releaseDate }) => {
+      const version = await client.api(`/api/projects/${seg(projectId)}/versions/${seg(versionId)}/release`, {
+        method: 'POST',
+        body: JSON.stringify({ moveOpenTo, releaseDate }),
+      });
+      return { content: [{ type: 'text', text: JSON.stringify(version, null, 2) }] };
+    },
+  );
+
+  server.tool(
+    'unrelease_version',
+    'Deshace el release de una versión (vuelve a unreleased).',
     {
       projectId: z.string().describe('ID del proyecto'),
       versionId: z.string().describe('ID de la versión'),
     },
     async ({ projectId, versionId }) => {
-      const version = await client.api(`/api/projects/${seg(projectId)}/versions/${seg(versionId)}/release`, {
+      const version = await client.api(`/api/projects/${seg(projectId)}/versions/${seg(versionId)}/unrelease`, {
         method: 'POST',
       });
       return { content: [{ type: 'text', text: JSON.stringify(version, null, 2) }] };

@@ -70,6 +70,9 @@ export function registerIssueTools(server: McpServer, client: ApiClient) {
       storyPoints: z.number().optional().describe('Story points'),
       dueDate: z.string().optional().describe('Fecha límite ISO'),
       startDate: z.string().optional().describe('Fecha de inicio ISO'),
+      versionId: z.string().optional().describe('ID de la versión (fix version)'),
+      labelIds: z.array(z.string()).optional().describe('IDs de etiquetas del proyecto'),
+      componentIds: z.array(z.string()).optional().describe('IDs de componentes del proyecto'),
     },
     async ({ projectId, ...body }) => {
       const issue = await client.api(`/api/projects/${seg(projectId)}/issues`, {
@@ -96,6 +99,9 @@ export function registerIssueTools(server: McpServer, client: ApiClient) {
       dueDate: z.string().optional().describe('Nueva fecha límite ISO'),
       startDate: z.string().optional().describe('Nueva fecha de inicio ISO'),
       epicId: z.string().optional().describe('Nuevo epic ID'),
+      versionId: z.string().nullable().optional().describe('Versión (fix version); null la quita'),
+      labelIds: z.array(z.string()).optional().describe('Reemplaza las etiquetas (IDs del proyecto)'),
+      componentIds: z.array(z.string()).optional().describe('Reemplaza los componentes (IDs del proyecto)'),
     },
     async ({ projectId, issueId, ...body }) => {
       const issue = await client.api(`/api/projects/${seg(projectId)}/issues/${seg(issueId)}`, {

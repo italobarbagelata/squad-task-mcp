@@ -24,7 +24,7 @@ export function registerIssueLinkTools(server: McpServer, client: ApiClient) {
       projectId: z.string().describe('ID del proyecto'),
       issueId: z.string().describe('ID del issue origen'),
       targetIssueId: z.string().describe('ID del issue destino'),
-      linkType: z.enum(['blocks', 'relates_to', 'duplicates', 'causes']).describe('Tipo de relación'),
+      linkType: z.enum(['blocks', 'relates_to', 'duplicates', 'causes', 'tests', 'splits']).describe('Tipo de relación (tests = el origen prueba al destino; splits = el origen se dividió en el destino)'),
     },
     async ({ projectId, issueId, targetIssueId, linkType }) => {
       const link = await client.api(`/api/projects/${seg(projectId)}/issues/${seg(issueId)}/links`, {
