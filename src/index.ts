@@ -92,6 +92,16 @@ async function startHttp() {
     .filter(Boolean);
   const SESSION_TTL_MS = 30 * 60 * 1000;
   const MAX_SESSIONS = 100;
+  // One account can't fill the server: past this, its oldest session closes.
+  const MAX_SESSIONS_PER_USER = 5;
+  // Per client IP (fixed one-minute windows).
+  const MAX_REQUESTS_PER_MINUTE = 300;
+  const MAX_NEW_SESSIONS_PER_MINUTE = 20;
+  // Failed logins before we stop asking the backend: per email, and (looser,
+  // since an office can share one IP) per client IP.
+  const MAX_FAILED_LOGINS_PER_USER = 5;
+  const MAX_FAILED_LOGINS_PER_IP = 20;
+  const FAILED_WINDOW_MS = 15 * 60 * 1000;
   const CLIENT_TTL_MS = 30 * 60 * 1000;
   const FAILED_LOGIN_TTL_MS = 30 * 1000;
   const MAX_CACHED_CLIENTS = 500;
@@ -107,11 +117,39 @@ async function startHttp() {
   const credentialKey = (email: string, password: string) =>
     createHash('sha256').update(`${API_URL}\0${email}\0${password}`).digest('hex');
 
-  // Map of session ID -> { server, transport, lastSeen }
+  // Map of session ID -> { server, transport, lastSeen, user }
   const sessions = new Map<
     string,
-    { server: McpServer; transport: StreamableHTTPServerTransport; lastSeen: number }
+    { server: McpServer; transport: StreamableHTTPServerTransport; lastSeen: number; user: string }
   >();
+
+  // Simple fixed-window counters (in memory: one process).
+  const windows = new Map<string, { start: number; count: number }>();
+  const hit = (key: string, windowMs: number): number => {
+    const now = Date.now();
+    const w = windows.get(key);
+    if (!w || now - w.start >= windowMs) {
+      windows.set(key, { start: now, count: 1 });
+      return 1;
+    }
+    w.count += 1;
+    return w.count;
+  };
+  const count = (key: string, windowMs: number): number => {
+    const w = windows.get(key);
+    return w && Date.now() - w.start < windowMs ? w.count : 0;
+  };
+
+  /** The caller's IP. Behind Coolify's Traefik the last X-Forwarded-For hop is the real one. */
+  const clientIp = (req: import('node:http').IncomingMessage): string => {
+    const fwd = String(req.headers['x-forwarded-for'] || '').split(',').map((v) => v.trim()).filter(Boolean);
+    return fwd[fwd.length - 1] || req.socket.remoteAddress || 'unknown';
+  };
+
+  const tooMany = (res: import('node:http').ServerResponse, retryAfter: number) => {
+    res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': String(retryAfter) });
+    res.end(JSON.stringify({ error: 'Too many requests, try again later' }));
+  };
 
   // Evict sessions idle for longer than SESSION_TTL_MS, plus stale cached
   // clients and expired failed-login entries.
@@ -122,6 +160,9 @@ async function startHttp() {
     }
     for (const [key, failedAt] of failedLogins) {
       if (now - failedAt > FAILED_LOGIN_TTL_MS) failedLogins.delete(key);
+    }
+    for (const [key, w] of windows) {
+      if (now - w.start > FAILED_WINDOW_MS) windows.delete(key);
     }
     for (const [sid, session] of sessions) {
       if (now - session.lastSeen > SESSION_TTL_MS) {
@@ -205,7 +246,7 @@ async function startHttp() {
       <div class="ep"><span class="method post">POST</span><span class="path">/mcp</span><span class="desc">MCP protocol</span></div>
     </div>
     <div class="info">
-      <span>v2.0.0 · ${sessions.size} sesiones activas</span>
+      <span>v2.0.0</span>
       <a href="/health">/health</a>
     </div>
   </div>
@@ -218,6 +259,12 @@ async function startHttp() {
     if (req.url !== '/mcp' && !req.url?.startsWith('/mcp?')) {
       res.writeHead(404, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Not found', endpoints: ['/', '/health', '/mcp'] }));
+      return;
+    }
+
+    const ip = clientIp(req);
+    if (hit(`req:${ip}`, 60_000) > MAX_REQUESTS_PER_MINUTE) {
+      tooMany(res, 60);
       return;
     }
 
@@ -253,6 +300,13 @@ async function startHttp() {
         return;
       }
 
+      if (hit(`new:${ip}`, 60_000) > MAX_NEW_SESSIONS_PER_MINUTE) {
+        tooMany(res, 60);
+        return;
+      }
+
+      const userKey = userEmail.trim().toLowerCase();
+
       if (sessions.size >= MAX_SESSIONS) {
         res.writeHead(503, { 'Content-Type': 'application/json', 'Retry-After': '60' });
         res.end(JSON.stringify({ error: 'Too many active sessions, try again later' }));
@@ -273,16 +327,27 @@ async function startHttp() {
         cached.lastUsed = Date.now();
         client = cached.client;
       } else {
+        // Unknown credentials: if this email or IP failed too often, stop here
+        // instead of spending the backend's login budget. (Credentials already
+        // proven valid, in the cache above, are never blocked.)
+        if (count(`fail-user:${userKey}`, FAILED_WINDOW_MS) >= MAX_FAILED_LOGINS_PER_USER
+          || count(`fail-ip:${ip}`, FAILED_WINDOW_MS) >= MAX_FAILED_LOGINS_PER_IP) {
+          tooMany(res, 900);
+          return;
+        }
         client = new ApiClient({
           apiUrl: API_URL,
           email: userEmail,
           password: userPassword,
+          clientIp: ip,
         });
         // Verify credentials before creating session
         try {
           await client.ensureAuth();
         } catch (err) {
           failedLogins.set(key, Date.now());
+          hit(`fail-ip:${ip}`, FAILED_WINDOW_MS);
+          hit(`fail-user:${userKey}`, FAILED_WINDOW_MS);
           console.warn(`Login failed for MCP session: ${(err as Error).message.slice(0, 120)}`);
           res.writeHead(401, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: 'Invalid credentials' }));
@@ -293,6 +358,13 @@ async function startHttp() {
           if (oldest) clientCache.delete(oldest[0]);
         }
         clientCache.set(key, { client, lastUsed: Date.now() });
+      }
+
+      // Per-account cap: close this user's oldest sessions beyond the limit.
+      const mine = [...sessions.entries()].filter(([, v]) => v.user === userKey).sort((a, b) => a[1].lastSeen - b[1].lastSeen);
+      for (const [sid, old] of mine.slice(0, Math.max(0, mine.length - MAX_SESSIONS_PER_USER + 1))) {
+        sessions.delete(sid);
+        old.transport.close().catch(() => {});
       }
 
       const transport = new StreamableHTTPServerTransport({
@@ -317,7 +389,7 @@ async function startHttp() {
       // Store the session after handling (session ID is set by handleRequest)
       const newSessionId = transport.sessionId;
       if (newSessionId) {
-        sessions.set(newSessionId, { server, transport, lastSeen: Date.now() });
+        sessions.set(newSessionId, { server, transport, lastSeen: Date.now(), user: userKey });
         console.log(`New session: ${newSessionId}`);
       }
 

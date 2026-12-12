@@ -4,6 +4,12 @@ export interface ApiClientOptions {
   password: string;
   /** Per-request timeout in ms. Defaults to SQUAD_HTTP_TIMEOUT_MS or 30000. */
   timeoutMs?: number;
+  /**
+   * IP of the MCP client this API client logs in for. With MCP_PROXY_SECRET
+   * set (same value in the backend), the backend rate-limits logins by this
+   * IP instead of the MCP server's own, shared by everyone.
+   */
+  clientIp?: string;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -28,6 +34,7 @@ export class ApiClient {
   private email: string;
   private password: string;
   private timeoutMs: number;
+  private clientIp?: string;
   private accessToken: string | null = null;
   private refreshToken_: string | null = null;
   /** Shared in-flight auth (login or refresh) so concurrent 401s trigger a single call. */
@@ -38,6 +45,17 @@ export class ApiClient {
     this.email = options.email;
     this.password = options.password;
     this.timeoutMs = resolveTimeoutMs(options.timeoutMs);
+    this.clientIp = options.clientIp;
+  }
+
+  private loginHeaders(): Record<string, string> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const secret = process.env.MCP_PROXY_SECRET;
+    if (secret && this.clientIp) {
+      headers['X-MCP-Proxy-Secret'] = secret;
+      headers['X-MCP-Client-IP'] = this.clientIp;
+    }
+    return headers;
   }
 
   private async fetchWithTimeout(url: string, init: RequestInit = {}): Promise<Response> {
@@ -63,7 +81,7 @@ export class ApiClient {
   private async login(): Promise<void> {
     const res = await this.fetchWithTimeout(`${this.apiUrl}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: this.loginHeaders(),
       body: JSON.stringify({ email: this.email, password: this.password }),
     });
     if (!res.ok) {
