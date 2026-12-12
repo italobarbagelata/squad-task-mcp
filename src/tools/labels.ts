@@ -20,7 +20,7 @@ export function registerLabelTools(server: McpServer, client: ApiClient) {
     {
       name: z.string().describe('Nombre de la etiqueta'),
       color: z.string().optional().describe('Color hex (ej: "#EF4444")'),
-      projectId: z.string().optional().describe('Proyecto dueño de la etiqueta (sin él queda global)'),
+      projectId: z.string().optional().describe('Proyecto dueño de la etiqueta. Sin él queda global, y eso solo lo puede hacer un admin global'),
     },
     async ({ name, color, projectId }) => {
       const label = await client.api('/api/labels', {
